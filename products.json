@@ -1,0 +1,74 @@
+{
+    "049000000427": {
+        "name": "Coca-Cola (Can)",
+        "price": 1.5
+    },
+    "073110214273": {
+        "name": "Lays Potato Chips",
+        "price": 2.75
+    },
+    "5010043932757": {
+        "name": "Cadbury Dairy Milk",
+        "price": 2.0
+    },
+    "001122334455": {
+        "name": "Eggs",
+        "price": 1.75
+    },
+    "8901030612345": {
+        "name": "Britannia Biscuits",
+        "price": 1.25
+    },
+    "http://en.m.wikipedia.org": {
+        "name": "mysor sandal soap",
+        "price": 300.0
+    },
+    "kacsaanyo": {
+        "name": "banana",
+        "price": 10.0
+    },
+    "your payment qr code be here": {
+        "name": "banana",
+        "price": 200.0
+    },
+    "tel:": {
+        "name": "bingo",
+        "price": 10.0
+    },
+    "Hello :)": {
+        "name": "wheat 5kg",
+        "price": 500.0
+    },
+    "12345678905": {
+        "name": "bingo",
+        "price": 5.0
+    },
+    "https://prooftag.net/": {
+        "name": "biscutes",
+        "price": 150.0
+    },
+    "QR code photography": {
+        "name": "wet wipes",
+        "price": 200.0
+    },
+    "https://tcea.org/": {
+        "name": "child toy  train",
+        "price": 1000.0
+    },
+    "https://kinsta.com": {
+        "name": "cucumber",
+        "price": 30.0
+    },
+    "example.com": {
+        "name": "bodywash",
+        "price": 450.0
+    },
+    "http://www.activebarcode.com/codes/": {
+        "name": "moisturizer",
+        "price": 350.0
+    },
+    "smsto:Suleyman Mahsumov": {
+        "name": "electrol",
+        "price": 75.0
+    }
+}

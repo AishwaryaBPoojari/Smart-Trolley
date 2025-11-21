@@ -1,0 +1,892 @@
+Conversation opened. 1 read message.
+
+Skip to content
+Using Gmail with screen readers
+1 of 18,841
+AUTO CODE
+Inbox
+
+MOHAMMED RIYAZ S <iconmohammedriyaz2004@gmail.com>
+Attachments
+Mon 27 Oct, 22:31 (11 hours ago)
+to me
+
+
+ One attachment
+  •  Scanned by Gmail
+import datetime
+import os
+import sqlite3
+
+from kivy.clock import Clock
+from kivy.core.window import Window
+from kivy.lang import Builder
+from kivy.metrics import dp
+from kivy.uix.floatlayout import FloatLayout 
+from kivy.uix.boxlayout import BoxLayout 
+
+# --- KivyMD Compatible Imports for Version 1.x ---
+from kivymd.app import MDApp
+from kivymd.uix.button import MDRaisedButton, MDFlatButton 
+from kivymd.uix.dialog import MDDialog 
+from kivymd.uix.floatlayout import MDFloatLayout
+from kivymd.uix.label import MDLabel
+from kivymd.uix.menu import MDDropdownMenu
+from kivymd.uix.snackbar import Snackbar 
+from kivymd.uix.list import OneLineListItem
+from kivymd.uix.tab import MDTabsBase
+# FIX: Correct import path for modern KivyMD versions
+from kivymd.uix.pickers import MDDatePicker 
+class MDTabsItem(MDTabsBase): pass 
+
+# Data table import check
+try:
+    from kivymd.uix.datatables import MDDataTable 
+except ImportError:
+    # Fallback/stub if MDDataTable is not available
+    class MDDataTable:
+        def __init__(self, **kwargs):
+            print("WARNING: MDDataTable is missing. Data view will not work. Install with 'pip install kivymd[datatables]'")
+        def update_row_data(self, data): pass
+        def add_widget(self, widget): pass
+        def __setattr__(self, name, value):
+            if name in ('column_data', 'row_data', 'title'): return
+            super().__setattr__(self, name, value)
+
+
+# Mobile simulation size
+Window.size = (360, 640)
+
+# --- KivyMD Language (KV) String (Updated ViewDataTab) ---
+KV = '''
+Screen:
+    MDBoxLayout:
+        orientation: 'vertical'
+        MDTopAppBar:
+            title: "Shivamogga Auto Counter"
+            elevation: 10
+            right_action_items: [["dots-vertical", lambda x: app.on_dots_press()]]
+        MDTabs: 
+            id: main_tabs
+            tab_indicator_height: "4dp"
+            tab_indicator_anim: True
+            tab_bar_height: "48dp"
+
+            AutoRegTab:
+                title: "Auto Registration"
+
+            RouteRegTab:
+                title: "Route Registration"
+
+            TicketTab:
+                id: ticket_tab_instance 
+                title: "Ticket Counter"
+
+            ViewDataTab:
+                id: view_data_tab_instance
+                title: "View Data"
+
+<AutoRegTab>:
+    MDFloatLayout:
+        MDLabel:
+            text: "Vehicle Number"
+            pos_hint: {"x":0.05,"y":0.9}
+        MDTextField:
+            id: vehicle_number
+            hint_text: "Enter Vehicle Number"
+            pos_hint: {"x":0.05,"y":0.85}
+            size_hint_x:0.9
+        MDLabel:
+            text: "Driver Name"
+            pos_hint: {"x":0.05,"y":0.75}
+        MDTextField:
+            id: driver_name
+            hint_text: "Enter Driver Name"
+            pos_hint: {"x":0.05,"y":0.7}
+            size_hint_x:0.9
+        MDLabel:
+            text: "Phone Number"
+            pos_hint: {"x":0.05,"y":0.6}
+        MDTextField:
+            id: phone_number
+            hint_text: "Enter Phone Number"
+            pos_hint: {"x":0.05,"y":0.55}
+            size_hint_x:0.9
+            input_type: 'number'
+        MDLabel:
+            text: "SMG Number"
+            pos_hint: {"x":0.05,"y":0.45}
+        MDTextField:
+            id: smg_number
+            hint_text: "Enter SMG Number"
+            pos_hint: {"x":0.05,"y":0.4}
+            size_hint_x:0.9
+            input_type: 'number'
+        MDRaisedButton: 
+            text: "Register Auto"
+            pos_hint: {"center_x":0.5,"y":0.3}
+            size_hint_x: 0.8
+            on_release: app.register_auto(root)
+        
+<RouteRegTab>:
+    MDFloatLayout:
+        MDLabel:
+            text: "To Place"
+            pos_hint: {"x":0.05,"y":0.85}
+        MDTextField:
+            id: to_place
+            hint_text: "Enter Destination"
+            pos_hint: {"x":0.05,"y":0.8}
+            size_hint_x:0.9
+        MDLabel:
+            text: "Distance (KM)"
+            pos_hint: {"x":0.05,"y":0.73}
+        MDTextField:
+            id: distance_km
+            hint_text: "Enter Distance in KM"
+            pos_hint: {"x":0.05,"y":0.68}
+            size_hint_x:0.4
+            input_type: 'number'
+        MDLabel:
+            text: "Fare Amount"
+            pos_hint: {"x":0.55,"y":0.73}
+        MDTextField:
+            id: fare_amt
+            hint_text: "Enter Fare"
+            pos_hint: {"x":0.55,"y":0.68}
+            size_hint_x:0.4
+            input_type: 'number'
+        MDRaisedButton:
+            text: "Save Route"
+            pos_hint: {"center_x":0.5,"y":0.58}
+            size_hint_x: 0.4
+            on_release: app.save_route(root)
+
+<TicketTab>:
+    MDFloatLayout:
+        MDLabel:
+            text: "To Place"
+            pos_hint: {"x":0.05,"y":0.85}
+        MDTextField:
+            id: ticket_to
+            hint_text: "Select Destination"
+            pos_hint: {"x":0.05,"y":0.8}
+            size_hint_x:0.9
+            on_focus: if self.focus: app.open_route_menu(self)
+            on_text: app.on_ticket_to_text_change(self) 
+            
+        MDLabel:
+            text: "Fare: ₹0.00"
+            id: fare_label
+            pos_hint: {"x":0.05,"y":0.73}
+            theme_text_color: "Primary" 
+            font_size: "20sp" 
+            
+        MDLabel:
+            text: "Auto Number"
+            pos_hint: {"x":0.05,"y":0.65}
+        MDTextField:
+            id: ticket_auto
+            hint_text: "Enter Auto Number"
+            pos_hint: {"x":0.05,"y":0.6}
+            size_hint_x:0.9
+        MDLabel:
+            text: "Adults"
+            pos_hint: {"x":0.05,"y":0.53}
+        MDTextField:
+            id: adults
+            hint_text: "No."
+            pos_hint: {"x":0.2,"y":0.53}
+            size_hint_x:0.2
+            input_type: 'number'
+            text: '1'
+        MDLabel:
+            text: "Children"
+            pos_hint: {"x":0.45,"y":0.53}
+        MDTextField:
+            id: children
+            hint_text: "No."
+            pos_hint: {"x":0.65,"y":0.53}
+            size_hint_x:0.2
+            input_type: 'number'
+            text: '0'
+        
+        MDRaisedButton:
+            text: "Issue Ticket"
+            pos_hint: {"center_x":0.5,"y":0.4}
+            size_hint_x: 0.8
+            on_release: app.issue_ticket(root)
+
+<ViewDataTab>:
+    MDBoxLayout:
+        orientation: 'vertical'
+        padding: dp(10)
+        spacing: dp(10)
+        # Button Row
+        MDBoxLayout: 
+            size_hint_y: None
+            height: dp(50)
+            spacing: dp(10)
+            MDRaisedButton:
+                text: "View Autos"
+                on_release: app.update_data_table('autos')
+            MDRaisedButton:
+                text: "View Routes"
+                on_release: app.update_data_table('routes')
+            MDRaisedButton:
+                text: "View Tickets"
+                # Pass the current date input text to the update function
+                on_release: app.update_data_table('tickets', root.ids.date_input.text)
+        
+        # Section for Date Picker and Totals (Improved alignment and spacing)
+        MDBoxLayout:
+            orientation: 'vertical'
+            size_hint_y: None
+            height: dp(150) # Adjusted height for three summary labels
+            spacing: dp(5)   # Reduced spacing for compactness
+            
+            MDTextField:
+                id: date_input
+                hint_text: "Select Date (YYYY-MM-DD)"
+                # Opens date picker when focused. The picker itself is centered by KivyMD.
+                on_focus: if self.focus: app.show_date_picker(self)
+                size_hint_x: 0.9
+                pos_hint: {"center_x": 0.5} # Ensures field is horizontally centered
+            
+            # NEW Label for Total Tickets (Non-Unique Autos)
+            MDLabel:
+                id: total_trips_label
+                text: "Total Tickets Issued: 0"
+                size_hint_y: None
+                height: dp(20)
+                pos_hint: {"center_x": 0.5}
+                halign: "center"
+                theme_text_color: "Secondary" 
+
+            MDLabel:
+                id: total_auto_label
+                text: "Total Unique Autos: 0"
+                size_hint_y: None
+                height: dp(20)
+                pos_hint: {"center_x": 0.5}
+                halign: "center"
+                theme_text_color: "Custom"
+                text_color: app.theme_cls.primary_color
+                
+            
+            MDLabel:
+                id: total_amount_label
+                text: "Total Collected Amount: ₹0.00"
+                size_hint_y: None
+                height: dp(20)
+                pos_hint: {"center_x": 0.5}
+                halign: "center"
+                theme_text_color: "Custom"
+                text_color: [0, 0.5, 0, 1] # Dark Green
+                font_style: "H6"
+
+        MDBoxLayout:
+            id: data_container
+            size_hint_y: 1
+'''
+# --- Tab Classes (KivyMD 1.x Compatible MRO) ---
+class AutoRegTab(FloatLayout, MDTabsItem): 
+    pass
+
+class RouteRegTab(FloatLayout, MDTabsItem): 
+    pass
+
+class TicketTab(FloatLayout, MDTabsItem): 
+    pass
+
+class ViewDataTab(FloatLayout, MDTabsItem): 
+    pass
+
+# --- Main App Class ---
+class AutoApp(MDApp):
+    data_table = None 
+    menu = None 
+    dialog = None # Reference to the current MDDialog for dismissal
+
+    def build(self):
+        # Database setup: Save the database in the user's home directory
+        app_dir = os.path.expanduser('~') 
+        db_path = os.path.join(app_dir, "autos.db")
+        
+        self.conn = sqlite3.connect(db_path)
+        self.cursor = self.conn.cursor()
+        self.create_tables()
+        
+        # Set theme (KivyMD 1.x uses theme_style property for light/dark)
+        self.theme_cls.primary_palette = "Indigo" 
+        self.theme_cls.theme_style = "Light"
+        
+        return Builder.load_string(KV)
+    
+    def on_dots_press(self):
+        """Placeholder method for the MDTopAppBar right action item."""
+        self.show_message("Settings menu not yet implemented.")
+
+
+    def on_start(self):
+        # Schedule table setup to ensure KV is loaded
+        Clock.schedule_once(self.setup_data_table, 0.1) 
+        
+        # Set today's date on the input field for initial view and query
+        today = datetime.date.today().strftime("%Y-%m-%d")
+        try:
+            # We only set the text here. The actual data loading is moved to setup_data_table 
+            # to guarantee the self.data_table widget is ready.
+            self.root.ids.view_data_tab_instance.ids.date_input.text = today
+        except Exception:
+            # Widget not fully loaded yet
+            pass
+
+
+    def setup_data_table(self, dt):
+        """Initializes the MDDataTable and adds it to the layout, then loads initial data."""
+        
+        initial_column_data = [
+            ("ID", dp(15)), ("Date", dp(20)), ("To Place", dp(30)), 
+            ("Vehicle No", dp(25)), ("Fare", dp(20)), ("A", dp(10)), ("C", dp(10))
+        ]
+        
+        # Check if the fallback stub class is being used (meaning MDDataTable failed to import)
+        if hasattr(MDDataTable.__init__, '__code__') and 'WARNING' in str(MDDataTable.__init__):
+            self.data_table = MDDataTable() # Initialize the stub object
+            self.show_message("FATAL: Data Table component (MDDataTable) not found. View Data tab is disabled.")
+            return
+
+        self.data_table = MDDataTable(
+            pos_hint={"center_x": 0.5, "center_y": 0.5},
+            size_hint=(1, 1),
+            column_data=initial_column_data,
+            row_data=[]
+        )
+        self.data_table.bind(on_row_press=self.view_ticket_details)
+        
+        try:
+            view_data_tab_widget = self.root.ids.view_data_tab_instance
+            data_container_widget = view_data_tab_widget.ids.data_container
+            
+            data_container_widget.add_widget(self.data_table)
+            
+            # Load tickets for today automatically AFTER the table widget is added
+            today = datetime.date.today().strftime("%Y-%m-%d")
+            self.update_data_table('tickets', today)
+            
+        except KeyError as e:
+            print(f"Error accessing IDs for data table: {e}") 
+
+    def create_tables(self):
+        c = self.cursor
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS autos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                vehicle_number TEXT UNIQUE,
+                driver_name TEXT,
+                phone_number TEXT,
+                smg_number TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS routes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                to_place TEXT UNIQUE,
+                distance_km REAL,
+                amount REAL
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT,
+                to_place TEXT,
+                vehicle_number TEXT,
+                fare REAL,
+                adults INTEGER,
+                children INTEGER
+            )
+        """)
+        self.conn.commit()
+    
+    # --- Date Picker Logic ---
+    def show_date_picker(self, instance):
+        """Opens the KivyMD Date Picker dialog, which is correctly centered by KivyMD."""
+        # This prevents the keyboard from showing while the picker is open
+        instance.focus = False 
+        
+        if instance.text:
+            try:
+                # Set initial date from current field text
+                initial_date = datetime.datetime.strptime(instance.text, "%Y-%m-%d").date()
+            except ValueError:
+                initial_date = datetime.date.today()
+        else:
+            initial_date = datetime.date.today()
+            
+        date_dialog = MDDatePicker(
+            year=initial_date.year,
+            month=initial_date.month,
+            day=initial_date.day,
+            primary_color=self.theme_cls.primary_color,
+            accent_color=self.theme_cls.primary_color
+        )
+        # Bind the save event to the set_date method
+        date_dialog.bind(on_save=self.set_date)
+        date_dialog.open()
+
+    def set_date(self, instance, value, date_range):
+        """Sets the selected date to the input field and updates the table."""
+        selected_date = value.strftime("%Y-%m-%d")
+        
+        try:
+            date_input_widget = self.root.ids.view_data_tab_instance.ids.date_input
+            date_input_widget.text = selected_date
+            # Automatically update the tickets table when a date is selected
+            self.update_data_table('tickets', selected_date)
+        except Exception as e:
+            self.show_message(f"Error setting date: {e}")
+            
+    # --- Helper Methods ---
+    def show_message(self, message):
+        """Displays a Snackbar message with visible positioning."""
+        Snackbar(
+            text=message, 
+            pos_hint={'center_x': 0.5, 'y': 0.05}, 
+            size_hint_x=0.9, 
+        ).open()
+
+    def on_ticket_to_text_change(self, ticket_to_widget):
+        """Resets the fare label if the ticket_to field is manually cleared."""
+        if ticket_to_widget.text.strip() == "":
+            try:
+                parent_tab = ticket_to_widget
+                while not isinstance(parent_tab, TicketTab):
+                    if parent_tab is None:
+                        parent_tab = self.root.ids.ticket_tab_instance 
+                        break
+                    parent_tab = parent_tab.parent
+                
+                fare_label_widget = parent_tab.ids.fare_label
+                fare_label_widget.text = "Fare: ₹0.00"
+            except AttributeError:
+                pass
+
+    def _set_item_route_final(self, text_item, ticket_to_widget, fare_label_widget):
+        """Final execution part of set_item_route, delayed by Clock."""
+        
+        ticket_to_widget.text = text_item 
+        
+        self.cursor.execute("SELECT amount FROM routes WHERE to_place=?", (text_item,))
+        res = self.cursor.fetchone()
+        
+        if res:
+              fare_amount = res[0]
+              fare_label_widget.text = f"Fare: ₹{fare_amount:.2f}" 
+        else:
+            fare_label_widget.text = "Fare: ₹0.00 (Route not found)"
+
+
+    def set_item_route(self, text_item):
+        """Sets the selected route and updates the fare label."""
+        
+        try:
+            ticket_tab = self.root.ids.ticket_tab_instance
+            if not ticket_tab:
+                raise AttributeError("TicketTab widget not found.")
+                
+        except AttributeError as e:
+            self.show_message("Error: Ticket counter tab not found!")
+            if self.menu: self.menu.dismiss()
+            return
+
+        ticket_to_widget = ticket_tab.ids.ticket_to
+        fare_label_widget = ticket_tab.ids.fare_label
+
+        if self.menu: self.menu.dismiss()
+
+        Clock.schedule_once(
+            lambda dt: self._set_item_route_final(text_item, ticket_to_widget, fare_label_widget), 
+            0.2
+        )
+
+    def open_route_menu(self, caller):
+        """Opens the drop-down menu with all registered routes."""
+        self.cursor.execute("SELECT to_place FROM routes ORDER BY to_place")
+        routes = [row[0] for row in self.cursor.fetchall()]
+        
+        if not routes:
+             self.show_message("No routes registered yet. Please use 'Route Registration' tab.")
+             caller.focus = False
+             return
+
+        menu_items = [
+            {
+                "viewclass": "OneLineListItem", 
+                "text": route_name,
+                "on_release": lambda x=route_name: self.set_item_route(x),
+            }
+            for route_name in routes
+        ]
+        
+        if self.menu: self.menu.dismiss()
+            
+        self.menu = MDDropdownMenu(
+            caller=caller,
+            items=menu_items,
+            width_mult=4,
+        )
+        self.menu.open()
+    
+    # --- Registration and Ticket Issuance Methods ---
+    def register_auto(self, tab):
+        v = tab.ids.vehicle_number.text.strip().upper() 
+        d = tab.ids.driver_name.text.strip().title()
+        p = tab.ids.phone_number.text.strip()
+        s = tab.ids.smg_number.text.strip()
+
+        if not all([v, d, p, s]):
+            self.show_message("All fields must be filled!")
+            return
+
+        try:
+            self.cursor.execute("INSERT INTO autos (vehicle_number,driver_name,phone_number,smg_number) VALUES (?,?,?,?)",
+                                 (v, d, p, s))
+            self.conn.commit()
+            self.show_message(f"Auto {v} Registered!")
+            
+            tab.ids.vehicle_number.text = ""
+            tab.ids.driver_name.text = ""
+            tab.ids.phone_number.text = ""
+            tab.ids.smg_number.text = ""
+            # Refresh auto data view
+            self.update_data_table('autos')
+            
+        except sqlite3.IntegrityError:
+             self.show_message(f"Vehicle Number {v} already exists!")
+
+    def save_route(self, tab):
+        to = tab.ids.to_place.text.strip().capitalize()
+        km = tab.ids.distance_km.text.strip()
+        amt = tab.ids.fare_amt.text.strip()
+
+        if not all([to, km, amt]):
+            self.show_message("All fields must be filled!")
+            return
+
+        try:
+            km_f = float(km)
+            amt_f = float(amt)
+        except ValueError:
+            self.show_message("Distance and Fare must be numbers!")
+            return
+
+        try:
+            # Using INSERT OR REPLACE to update a route if it already exists
+            self.cursor.execute("INSERT OR REPLACE INTO routes (to_place,distance_km,amount) VALUES (?,?,?)",
+                                 (to, km_f, amt_f))
+            self.conn.commit()
+            self.show_message(f"Route to {to} Saved!")
+            
+            tab.ids.to_place.text = ""
+            tab.ids.distance_km.text = ""
+            tab.ids.fare_amt.text = ""
+            # Refresh route data view
+            self.update_data_table('routes')
+            
+        except sqlite3.IntegrityError:
+             self.show_message(f"Route save error!")
+
+    def issue_ticket(self, tab):
+        to_place = tab.ids.ticket_to.text.strip().capitalize()
+        vehicle = tab.ids.ticket_auto.text.strip().upper()
+        adults_str = tab.ids.adults.text.strip()
+        children_str = tab.ids.children.text.strip()
+        
+        # --- 1. Route/Fare Validation ---
+        if not to_place:
+            self.show_message("Please select a destination/route.")
+            return
+
+        self.cursor.execute("SELECT amount FROM routes WHERE to_place=?", (to_place,))
+        res = self.cursor.fetchone()
+
+        if not res or res[0] <= 0:
+             self.show_message(f"Route '{to_place}' not found or has a zero fare. Select from the dropdown.")
+             return
+        
+        fare = res[0]
+        tab.ids.fare_label.text = f"Fare: ₹{fare:.2f}" 
+
+        # --- 2. Passenger Validation ---
+        if not all([vehicle, adults_str, children_str]):
+            self.show_message("Auto Number, Adults, and Children fields must be filled!")
+            return
+            
+        try:
+            adults = int(adults_str)
+            children = int(children_str)
+        except ValueError:
+            self.show_message("Adults/Children must be whole numbers!")
+            return
+            
+        if adults + children == 0:
+            self.show_message("Number of passengers must be greater than zero.")
+            return
+
+        date_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        # --- 3. Database/Logic Validation ---
+        try:
+            # Check if auto is registered
+            self.cursor.execute("SELECT id FROM autos WHERE vehicle_number=?", (vehicle,))
+            if not self.cursor.fetchone():
+                self.show_message(f"Vehicle {vehicle} is not registered! Register it first.")
+                return
+                
+            # Insert the ticket record
+            self.cursor.execute("""
+                INSERT INTO tickets (date, to_place, vehicle_number, fare, adults, children) 
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (date_time, to_place, vehicle, fare, adults, children))
+            self.conn.commit()
+            
+            ticket_id = self.cursor.lastrowid
+            
+            # Simulate POS print
+            self.show_message(f"Ticket #{ticket_id} Issued! Sending to POS Printer...")
+            self.simulate_pos_print(ticket_id, date_time, to_place, vehicle, fare, adults, children)
+
+            # Clear fields after successful issue
+            tab.ids.ticket_to.text = ""
+            tab.ids.ticket_auto.text = ""
+            tab.ids.fare_label.text = "Fare: ₹0.00"
+            tab.ids.adults.text = '1'
+            tab.ids.children.text = '0'
+
+            # Refresh tickets for today's date
+            today = datetime.date.today().strftime("%Y-%m-%d")
+            self.update_data_table('tickets', today)
+
+        except Exception as e:
+            self.show_message(f"An unexpected error occurred during issuance: {e}")
+
+    # --- Data Table Methods (Updated for Date Filter/Summary) ---
+    def update_data_table(self, table_name, selected_date=None):
+        """Updates the content of the MDDataTable based on the selected table and date."""
+        if not self.data_table or (hasattr(MDDataTable.__init__, '__code__') and 'WARNING' in str(MDDataTable.__init__)):
+            self.show_message("Data Table is unavailable.")
+            return
+
+        # Safely get summary labels widgets
+        try:
+            total_trips_label = self.root.ids.view_data_tab_instance.ids.total_trips_label
+            total_auto_label = self.root.ids.view_data_tab_instance.ids.total_auto_label
+            total_amount_label = self.root.ids.view_data_tab_instance.ids.total_amount_label
+        except AttributeError:
+             total_trips_label, total_auto_label, total_amount_label = None, None, None
+
+        # Reset summary labels if we are not looking at tickets
+        if table_name != 'tickets' and total_auto_label and total_amount_label and total_trips_label:
+            total_trips_label.text = "Total Tickets Issued: 0"
+            total_auto_label.text = "Total Unique Autos: 0"
+            total_amount_label.text = "Total Collected Amount: ₹0.00"
+
+        if table_name == 'autos':
+            columns = [("ID", dp(15)), ("Vehicle No", dp(25)), ("Driver Name", dp(30)), ("Phone", dp(25)), ("SMG No", dp(20))]
+            self.cursor.execute("SELECT id, vehicle_number, driver_name, phone_number, smg_number FROM autos")
+            data = [(str(row[0]), row[1], row[2], row[3], row[4]) for row in self.cursor.fetchall()]
+            self.data_table.title = "Registered Autos"
+        elif table_name == 'routes':
+            columns = [("ID", dp(15)), ("To Place", dp(40)), ("Distance (KM)", dp(30)), ("Fare (₹)", dp(25))]
+            self.cursor.execute("SELECT id, to_place, distance_km, amount FROM routes")
+            data = [(str(row[0]), row[1], f"{row[2]:.2f}", f"₹{row[3]:.2f}") for row in self.cursor.fetchall()]
+            self.data_table.title = "Registered Routes"
+        elif table_name == 'tickets':
+            
+            # Handle case where selected_date is passed as an empty string from KV
+            if selected_date:
+                selected_date = selected_date.strip()
+            
+            # --- Core Logic for Ticket Filtering and Aggregation ---
+            if selected_date and len(selected_date) == 10:
+                # 1. Total Amount Collected
+                self.cursor.execute("""
+                    SELECT SUM(fare) FROM tickets WHERE SUBSTR(date, 1, 10) = ?
+                """, (selected_date,))
+                total_amount = self.cursor.fetchone()[0] or 0.0
+                
+                # 2. Total Unique Autos
+                self.cursor.execute("""
+                    SELECT COUNT(DISTINCT vehicle_number) FROM tickets WHERE SUBSTR(date, 1, 10) = ?
+                """, (selected_date,))
+                total_autos = self.cursor.fetchone()[0] or 0
+                
+                # 3. Total Tickets Issued (Non-Unique Autos)
+                self.cursor.execute("""
+                    SELECT COUNT(id) FROM tickets WHERE SUBSTR(date, 1, 10) = ?
+                """, (selected_date,))
+                total_tickets = self.cursor.fetchone()[0] or 0
+                
+                # Update Summary Labels
+                if total_auto_label and total_amount_label and total_trips_label:
+                    total_trips_label.text = f"Total Tickets Issued: {total_tickets}"
+                    total_auto_label.text = f"Total Unique Autos: {total_autos}"
+                    total_amount_label.text = f"Total Collected Amount: ₹{total_amount:.2f}"
+                
+                # 4. Filter History Data
+                columns = [("ID", dp(15)), ("Time", dp(15)), ("To Place", dp(30)), ("Vehicle No", dp(25)), ("Fare (₹)", dp(20)), ("A", dp(10)), ("C", dp(10))]
+                self.cursor.execute("""
+                    SELECT id, SUBSTR(date, 12, 5), to_place, vehicle_number, fare, adults, children 
+                    FROM tickets 
+                    WHERE SUBSTR(date, 1, 10) = ? 
+                    ORDER BY id DESC
+                """, (selected_date,))
+                data = [(str(row[0]), row[1], row[2], row[3], f"₹{row[4]:.2f}", str(row[5]), str(row[6])) for row in self.cursor.fetchall()]
+                
+                self.data_table.title = f"Ticket History: {selected_date}"
+            
+            else:
+                 # Fallback: Show all tickets if no valid date is provided
+                if total_auto_label and total_amount_label and total_trips_label:
+                    total_trips_label.text = "Total Tickets Issued: 0"
+                    total_auto_label.text = "Total Unique Autos: 0"
+                    total_amount_label.text = "Total Collected Amount: ₹0.00"
+                    
+                columns = [("ID", dp(15)), ("Date", dp(20)), ("To Place", dp(30)), ("Vehicle No", dp(25)), ("Fare (₹)", dp(20)), ("A", dp(10)), ("C", dp(10))]
+                self.cursor.execute("SELECT id, date, to_place, vehicle_number, fare, adults, children FROM tickets ORDER BY id DESC")
+                data = [(str(row[0]), row[1], row[2], row[3], f"₹{row[4]:.2f}", str(row[5]), str(row[6])) for row in self.cursor.fetchall()]
+                self.data_table.title = "Ticket History (All)"
+
+
+        self.data_table.column_data = columns
+        self.data_table.row_data = data
+
+    # --- Ticket View/Print Functionality (Unchanged) ---
+    def view_ticket_details(self, instance_table, instance_row):
+        """Fetches and displays detailed ticket information in a modal dialog."""
+        
+        # Only proceed if the current view is a Tickets table
+        if not instance_table.title.startswith("Ticket History"):
+            return
+            
+        try:
+            # The Ticket ID is the first element of the row data
+            row_data = instance_table.row_data[instance_row.index]
+            # Strip formatting like '₹' before converting to int
+            ticket_id = int(row_data[0].replace('₹', '').strip())
+        except (IndexError, ValueError):
+            self.show_message("Could not read ticket ID from row.")
+            return
+        
+        # Fetch detailed data from DB
+        self.cursor.execute("SELECT date, to_place, vehicle_number, fare, adults, children FROM tickets WHERE id=?", (ticket_id,))
+        record = self.cursor.fetchone()
+        
+        if not record:
+            self.show_message(f"Error: Ticket ID {ticket_id} not found.")
+            return
+
+        date_time, to_place, vehicle_number, fare, adults, children = record
+        
+        # Create Content Widget using BoxLayout for structure
+        content = BoxLayout(
+            orientation="vertical",
+            spacing="12dp",
+            padding="12dp",
+            size_hint_y=None,
+            height="180dp",
+        )
+        
+        # Format content text with Kivy markup for bolding
+        content_text = (
+            f"[b]Ticket ID:[/b] {ticket_id}\n"
+            f"[b]Date & Time:[/b] {date_time}\n"
+            f"[b]Destination:[/b] {to_place}\n"
+            f"[b]Vehicle No:[/b] {vehicle_number}\n"
+            f"[b]Passengers (A/C):[/b] {adults} / {children}\n\n"
+            f"[b]TOTAL FARE:[/b] [color=0000FF]₹{fare:.2f}[/color]" # Blue color for fare
+        )
+        
+        content.add_widget(
+            MDLabel(
+                text=content_text,
+                halign="left",
+                font_style="Body1",
+                markup=True
+            )
+        )
+        
+        # Create the dialog with print button
+        self.dialog = MDDialog(
+            title=f"Ticket Details #{ticket_id}",
+            type="custom",
+            content_cls=content,
+            size_hint=(0.9, None), 
+            buttons=[
+                MDFlatButton(
+                    text="CANCEL",
+                    on_release=lambda x: self.dialog.dismiss()
+                ),
+                MDRaisedButton(
+                    text="PRINT TICKET",
+                    # When printed, dismiss dialog and call the print simulation function
+                    on_release=lambda x, tid=ticket_id: (self.dialog.dismiss(), self.print_existing_ticket(tid))
+                )
+            ]
+        )
+        self.dialog.open()
+
+    def print_existing_ticket(self, ticket_id):
+        """Fetches the full ticket data for a given ID and calls the POS simulation function."""
+        try:
+            self.cursor.execute("SELECT date, to_place, vehicle_number, fare, adults, children FROM tickets WHERE id=?", (ticket_id,))
+            record = self.cursor.fetchone()
+            
+            if record:
+                date_time, to_place, vehicle_number, fare, adults, children = record
+                
+                # Call the POS simulation function with the retrieved data
+                self.simulate_pos_print(ticket_id, date_time, to_place, vehicle_number, fare, adults, children)
+            else:
+                self.show_message(f"Print Error: Ticket ID {ticket_id} not found in database.")
+        except Exception as e:
+            self.show_message(f"Database error during print: {e}")
+            
+    # --- POS Print Simulation (Replaced PDF logic) ---
+    def simulate_pos_print(self, ticket_id, date_time, to_place, vehicle_number, fare, adults, children):
+        """
+        Simulates sending the ticket data to a POS thermal printer 
+        (like Pine Labs) instead of generating and opening a PDF file.
+        In a real application, this method would contain API calls or 
+        network socket logic specific to the POS machine.
+        """
+        try:
+            # Data successfully gathered and prepared for POS transmission
+            from_place = "Shivamogga Railway Station" 
+            
+            # In a real environment, the following lines would contain 
+            # the specific code to send the data via a serial port, 
+            # Bluetooth, or network API to the Pine Labs device.
+
+            print(f"--- POS Print Data for Ticket #{ticket_id} ---")
+            print(f"Action: Sending Data to Pine Labs POS...")
+            print(f"Source: {from_place}, Destination: {to_place}")
+            print(f"Auto No: {vehicle_number}, Fare: {fare:.2f}")
+            print(f"Passengers: {adults} A / {children} C")
+            print(f"Timestamp: {date_time}")
+            print("--- POS Print Simulation Complete ---")
+            
+            # Show user a confirmation message that the data was prepared and sent
+            self.show_message(f"Ticket #{ticket_id} data sent to POS machine for printing!")
+
+        except Exception as e:
+            self.show_message(f"POS Print Simulation failed (Data prepared): {e}")
+            print(f"POS Print Simulation failed: {e}")
+
+
+if __name__ == '__main__':
+    AutoApp().run()
+AUTP.txt
+Displaying AUTP.txt.
