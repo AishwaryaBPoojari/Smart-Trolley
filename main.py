@@ -17,6 +17,7 @@ from email import encoders
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 import os
+from dotenv import load_dotenv
 import datetime
 import numpy as np
 from skimage.filters import threshold_local
@@ -29,8 +30,9 @@ FLASHLIGHT_ON_URL = f"http://{ESP32_CAM_IP}/led_on"
 FLASHLIGHT_OFF_URL = f"http://{ESP32_CAM_IP}/led_off"
 
 # Your email configuration for sending receipts
-SENDER_EMAIL = "smarttrolleyapp@gmail.com"
-SENDER_PASSWORD = "zkte hcfk pofl vnuj"  # Replace with your Gmail App Password
+# ⬇ REPLACE YOUR HARDCODED LINES (33-34) WITH THESE LINES
+SENDER_EMAIL = os.environ.get("SENDER_EMAIL")
+SENDER_PASSWORD = os.environ.get("SENDER_PASSWORD")
 
 class App(tk.Tk):
     def __init__(self):
