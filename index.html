@@ -167,33 +167,32 @@
        ₹0.00
       </span>
      </p>
+     <div class="mb-4 text-gray-700 text-sm">
+      <p class="font-medium mb-1">
+       Step 1: Scan the owner's UPI QR using any UPI app (GPay, PhonePe, Paytm, etc.) and complete the payment.
+      </p>
+     </div>
+     <div class="flex justify-center mb-4">
+      <!-- Place owner_upi_qr.png file in the same folder as index.html if you want to serve it statically -->
+      <img alt="Owner UPI QR" class="w-48 h-48 object-contain border border-gray-300 rounded" src="owner_upi_qr.png" onerror="this.style.display='none'; document.getElementById('qrFallbackMsg').classList.remove('hidden');"/>
+     </div>
+     <p id="qrFallbackMsg" class="hidden text-xs text-red-600 text-center mb-4">
+      QR image not found. Please ensure <code>owner_upi_qr.png</code> is placed next to <code>index.html</code>.
+     </p>
+     <p class="mb-4 text-gray-700 text-sm">
+      Step 2: After paying, enter the UPI ID you used and your email address to receive the PDF bill.
+     </p>
      <form autocomplete="off" class="flex flex-col gap-4" id="paymentForm" novalidate="">
-      <label class="font-medium text-gray-800" for="phoneNumber">
-       Phone Number (for receipt via WhatsApp or Email)
+      <label class="font-medium text-gray-800" for="upiId">
+       UPI ID used for payment (e.g., name@upi)
       </label>
-      <input aria-describedby="phoneHelp" class="border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" id="phoneNumber" name="phoneNumber" pattern="^\+?\d{10,15}$" placeholder="+91 98765 43210" required="" type="tel"/>
-      <small class="text-gray-500" id="phoneHelp">
-       Enter your phone number to receive the receipt. Optional if logged in.
-      </small>
-      <label class="font-medium text-gray-800" for="paymentMethod">
-       Payment Method
+      <input class="border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" id="upiId" name="upiId" placeholder="yourname@upi" required="" type="text"/>
+      <label class="font-medium text-gray-800" for="customerEmail">
+       Customer Email (to receive PDF bill)
       </label>
-      <select class="border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" id="paymentMethod" name="paymentMethod" required="">
-       <option disabled="" selected="" value="">
-        Select a payment method
-       </option>
-       <option value="upi">
-        UPI
-       </option>
-       <option value="card">
-        Credit/Debit Card
-       </option>
-       <option value="wallet">
-        Mobile Wallet
-       </option>
-      </select>
+      <input class="border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" id="customerEmail" name="customerEmail" placeholder="customer@example.com" required="" type="email"/>
       <button aria-label="Submit payment" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 rounded shadow focus:outline-none focus:ring-2 focus:ring-indigo-500" type="submit">
-       Pay Now
+       I Have Paid – Verify &amp; Get Bill
       </button>
      </form>
      <div class="mt-4 text-center font-semibold" id="paymentMessage">
@@ -225,8 +224,8 @@
     const paymentTotalEl = document.getElementById('paymentTotal');
     const paymentForm = document.getElementById('paymentForm');
     const paymentMessage = document.getElementById('paymentMessage');
-    const phoneNumberInput = document.getElementById('phoneNumber');
-    const paymentMethodSelect = document.getElementById('paymentMethod');
+    const upiIdInput = document.getElementById('upiId');
+    const customerEmailInput = document.getElementById('customerEmail');
     const cameraFeed = document.getElementById('cameraFeed');
     const simulateScanBtn = document.getElementById('simulateScanBtn');
     const productsList = document.getElementById('productsList');
@@ -498,27 +497,25 @@ async function loadCart() {
     paymentForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       paymentMessage.textContent = '';
-      
-      const phone = phoneNumberInput.value.trim();
-      const paymentMethod = paymentMethodSelect.value;
 
-      // Validate phone number if entered
-      if (phone && !/^\+?\d{10,15}$/.test(phone)) {
-        paymentMessage.textContent = 'Please enter a valid phone number.';
+      const upiId = upiIdInput.value.trim();
+      const customerEmail = customerEmailInput.value.trim();
+
+      if (!upiId) {
+        paymentMessage.textContent = 'Please enter the UPI ID used for payment.';
         paymentMessage.className = 'mt-4 text-center font-semibold text-red-600';
-        phoneNumberInput.focus();
-        return;
-      }
-      
-      if (!paymentMethod) {
-        paymentMessage.textContent = 'Please select a payment method.';
-        paymentMessage.className = 'mt-4 text-center font-semibold text-red-600';
-        paymentMethodSelect.focus();
+        upiIdInput.focus();
         return;
       }
 
-      // Simulate payment processing
-      paymentMessage.textContent = 'Processing payment...';
+      if (!customerEmail) {
+        paymentMessage.textContent = 'Please enter the customer email to receive the bill.';
+        paymentMessage.className = 'mt-4 text-center font-semibold text-red-600';
+        customerEmailInput.focus();
+        return;
+      }
+
+      paymentMessage.textContent = 'Verifying payment and generating bill...';
       paymentMessage.className = 'mt-4 text-center font-semibold text-indigo-600';
 
       try {
@@ -528,24 +525,25 @@ async function loadCart() {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            phone_number: phone,
-            payment_method: paymentMethod
+            upi_id: upiId,
+            email: customerEmail
           })
         });
-        
+
         const result = await response.json();
-        
-        if (result.error) {
-          paymentMessage.textContent = 'Payment failed: ' + result.error;
+
+        if (!response.ok || result.error) {
+          const msg = result.error || `Payment failed with status ${response.status}`;
+          paymentMessage.textContent = 'Payment failed: ' + msg;
           paymentMessage.className = 'mt-4 text-center font-semibold text-red-600';
         } else {
-          paymentMessage.textContent = 'Payment successful! Receipt sent.';
+          paymentMessage.textContent = 'Payment verified! PDF receipt has been emailed.';
           paymentMessage.className = 'mt-4 text-center font-semibold text-green-600';
 
           // Clear cart and payment form after success
           await loadCart();
           paymentForm.reset();
-          
+
           setTimeout(() => {
             paymentSection.classList.add('hidden');
             window.location.href = '#intro';

@@ -1,5 +1,3 @@
-
-
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from PIL import Image, ImageTk, ImageEnhance, ImageFilter
@@ -8,6 +6,7 @@ import threading
 import time
 import requests
 import json
+import os
 from pyzbar.pyzbar import decode
 import smtplib
 from email.mime.text import MIMEText
@@ -480,26 +479,158 @@ class App(tk.Tk):
         messagebox.showinfo("Remove Item", f"Removed {item_to_remove['name']} from cart.")
 
     def pay_bill(self):
+        """
+        Payment flow (simulated verification):
+        1) Show owner's UPI QR code so the customer can pay using any UPI app (GPay, PhonePe, PhonePe, etc.).
+        2) Customer enters the UTR / transaction reference number from their payment confirmation.
+        3) Customer enters their email address to receive the bill.
+        After this confirmation, a PDF bill is generated and emailed, and then the cart is cleared.
+        """
         if not self.shopping_cart:
             messagebox.showinfo("Payment", "Your cart is empty!")
             return
 
-        recipient_email = simpledialog.askstring("Email Receipt", "Enter customer email address:")
-        if recipient_email:
-            pdf_filename = self.create_receipt_pdf()
-            self.send_email(recipient_email, pdf_filename)
-            messagebox.showinfo("Payment Successful", f"Payment successful for a total of ${self.total_price:.2f}. A PDF receipt has been sent to {recipient_email}.")
-            
-            if os.path.exists(pdf_filename):
-                os.remove(pdf_filename)
-        else:
-            messagebox.showinfo("Payment Successful", f"Payment successful for a total of ${self.total_price:.2f}.")
+        # Avoid multiple payment windows
+        if hasattr(self, "payment_window") and self.payment_window is not None and self.payment_window.winfo_exists():
+            self.payment_window.lift()
+            return
 
-        self.shopping_cart = {}
-        self.total_price = 0.0
-        self.cart_listbox.delete(0, tk.END)
-        self.total_label.config(text="Total: $0.00")
-        self.status_label.config(text="Ready to scan for a new customer.", fg="black")
+        self.payment_window = tk.Toplevel(self)
+        self.payment_window.title("Complete Payment")
+        self.payment_window.geometry("420x520")
+        self.payment_window.transient(self)
+        self.payment_window.grab_set()
+
+        tk.Label(
+            self.payment_window,
+            text=f"Total Amount: ₹{self.total_price:.2f}",
+            font=("Arial", 16, "bold")
+        ).pack(pady=(15, 10))
+
+        tk.Label(
+            self.payment_window,
+            text="Step 1: Scan the owner's UPI QR using any UPI app\n"
+                 "(GPay, PhonePe, Paytm, etc.) and complete the payment.",
+            justify="center",
+            font=("Arial", 11)
+        ).pack(pady=(0, 8))
+
+        # Load owner's UPI QR image (place 'owner_upi_qr.png' in the project folder)
+        qr_frame = tk.Frame(self.payment_window)
+        qr_frame.pack(pady=5)
+        try:
+            qr_img = Image.open("owner_upi_qr.png")
+            qr_img = qr_img.resize((220, 220), Image.LANCZOS)
+            # keep reference on self so it isn't garbage collected
+            self.upi_qr_photo = ImageTk.PhotoImage(qr_img)
+            tk.Label(qr_frame, image=self.upi_qr_photo, borderwidth=1, relief="solid").pack()
+        except Exception:
+            tk.Label(
+                qr_frame,
+                text="[Owner UPI QR image not found - place 'owner_upi_qr.png' in project folder]",
+                fg="red",
+                wraplength=360,
+                justify="center"
+            ).pack()
+
+        tk.Label(
+            self.payment_window,
+            text="\nStep 2: After paying, enter the UTR / transaction ID\n"
+                 "and email below to verify and receive the PDF bill.",
+            justify="center",
+            font=("Arial", 11)
+        ).pack(pady=(5, 10))
+
+        form_frame = tk.Frame(self.payment_window)
+        form_frame.pack(padx=20, pady=5, fill="x")
+
+        tk.Label(form_frame, text="UTR / Transaction ID:", font=("Arial", 11)).grid(
+            row=0, column=0, sticky="w", pady=(0, 3)
+        )
+        utr_var = tk.StringVar()
+        utr_entry = tk.Entry(form_frame, textvariable=utr_var, font=("Arial", 11))
+        utr_entry.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+
+        tk.Label(form_frame, text="Customer Email (to receive PDF bill):", font=("Arial", 11)).grid(
+            row=2, column=0, sticky="w", pady=(0, 3)
+        )
+        email_var = tk.StringVar()
+        email_entry = tk.Entry(form_frame, textvariable=email_var, font=("Arial", 11))
+        email_entry.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+
+        form_frame.columnconfigure(0, weight=1)
+
+        def confirm_payment_and_generate_bill():
+            utr_number = utr_var.get().strip()
+            recipient_email = email_var.get().strip()
+
+            if not utr_number:
+                messagebox.showerror(
+                    "Payment Verification",
+                    "Please enter the UTR / transaction ID of the payment.",
+                    parent=self.payment_window
+                )
+                return
+
+            if not recipient_email:
+                messagebox.showerror(
+                    "Email Required",
+                    "Please enter the customer's email address to receive the PDF bill.",
+                    parent=self.payment_window
+                )
+                return
+
+            # NOTE: Real UPI payment verification must be done via banking/UPI provider APIs.
+            # Here we only simulate verification after the customer confirms they have paid.
+            try:
+                pdf_filename = self.create_receipt_pdf()
+                self.send_email(recipient_email, pdf_filename)
+
+                messagebox.showinfo(
+                    "Payment Successful",
+                    f"Payment verified with UTR / Transaction ID: {utr_number}.\n\n"
+                    f"A PDF receipt has been sent to {recipient_email}.",
+                    parent=self.payment_window
+                )
+
+                if os.path.exists(pdf_filename):
+                    os.remove(pdf_filename)
+            except Exception as e:
+                messagebox.showerror(
+                    "Billing Error",
+                    f"Failed to generate or send bill: {e}",
+                    parent=self.payment_window
+                )
+                return
+
+            # Reset cart after successful billing
+            self.shopping_cart = {}
+            self.total_price = 0.0
+            self.cart_listbox.delete(0, tk.END)
+            self.total_label.config(text="Total: $0.00")
+            self.status_label.config(text="Ready to scan for a new customer.", fg="black")
+
+            if self.payment_window is not None and self.payment_window.winfo_exists():
+                self.payment_window.destroy()
+                self.payment_window = None
+
+        tk.Button(
+            self.payment_window,
+            text="I Have Paid – Verify & Generate Bill",
+            command=confirm_payment_and_generate_bill,
+            bg="#27ae60",
+            fg="white",
+            font=("Arial", 12, "bold"),
+            padx=10,
+            pady=5
+        ).pack(pady=(10, 15))
+
+        def on_payment_window_close():
+            if self.payment_window is not None and self.payment_window.winfo_exists():
+                self.payment_window.destroy()
+            self.payment_window = None
+
+        self.payment_window.protocol("WM_DELETE_WINDOW", on_payment_window_close)
 
     def create_receipt_pdf(self):
         """Generates a PDF receipt using ReportLab."""

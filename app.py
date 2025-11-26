@@ -1,9 +1,21 @@
 import os
 import json
 import random
+import datetime
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from email.mime.base import MIMEBase
+from email import encoders
 from flask import Flask, render_template, request, jsonify
+from reportlab.lib.pagesizes import letter
+from reportlab.pdfgen import canvas
 
 app = Flask(__name__)
+
+# Email configuration (set these in your environment)
+SENDER_EMAIL = os.environ.get("SENDER_EMAIL")
+SENDER_PASSWORD = os.environ.get("SENDER_PASSWORD")
 
 # --- In-memory "Database" to simulate backend data ---
 # This dictionary holds product information. It replaces the previous PRODUCT_DATABASE.
@@ -36,11 +48,12 @@ PRODUCT_DB = {
 shopping_cart = []
 next_cart_item_id = 1
 
+
 def add_item_to_cart(product_id):
     """Adds a product to the shopping cart or increments quantity if it exists."""
     global next_cart_item_id
     product = PRODUCT_DB.get(str(product_id))
-    
+
     if not product:
         return {"error": "Product not found"}, 404
 
@@ -58,13 +71,84 @@ def add_item_to_cart(product_id):
         "price": product["price"],
         "image_url": product["image_url"],
         "quantity": 1,
-        "weight": "250g", # Placeholder weight
-        "expiry_date": "12/25" # Placeholder expiry
+        "weight": "250g",  # Placeholder weight
+        "expiry_date": "12/25"  # Placeholder expiry
     }
     shopping_cart.append(cart_item)
     next_cart_item_id += 1
-    
+
     return {"message": "Product added to cart", "item": cart_item}, 201
+
+
+def calculate_cart_total():
+    """Calculates the total value of the current cart."""
+    return sum(item["price"] * item["quantity"] for item in shopping_cart)
+
+
+def create_receipt_pdf_web():
+    """
+    Generates a PDF receipt for the current web cart using ReportLab.
+    Returns the filename.
+    """
+    filename = f"web_receipt_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+    c = canvas.Canvas(filename, pagesize=letter)
+
+    c.setFont("Helvetica-Bold", 24)
+    c.drawString(72, 750, "Smart Trolley Receipt")
+
+    c.setFont("Helvetica", 12)
+    c.drawString(72, 730, f"Date: {datetime.date.today().strftime('%B %d, %Y')}")
+    c.drawString(72, 715, f"Time: {datetime.datetime.now().strftime('%I:%M:%S %p')}")
+
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(72, 680, "Items Purchased:")
+
+    y_position = 660
+    c.setFont("Helvetica", 12)
+    for item in shopping_cart:
+        line = f"- {item['name']} (x{item['quantity']}): ₹{item['price'] * item['quantity']:.2f}"
+        c.drawString(92, y_position, line)
+        y_position -= 15
+
+    c.line(72, y_position - 10, 550, y_position - 10)
+    y_position -= 25
+
+    total = calculate_cart_total()
+    c.setFont("Helvetica-Bold", 16)
+    c.drawString(72, y_position, f"Total: ₹{total:.2f}")
+
+    c.save()
+    return filename
+
+
+def send_email_with_pdf(recipient_email, pdf_filename):
+    """Sends an email with the given PDF attachment to the customer."""
+    if not SENDER_EMAIL or not SENDER_PASSWORD:
+        raise RuntimeError("SENDER_EMAIL or SENDER_PASSWORD not configured in environment variables.")
+
+    msg = MIMEMultipart()
+    msg["From"] = SENDER_EMAIL
+    msg["To"] = recipient_email
+    msg["Subject"] = "Your Smart Trolley Receipt"
+
+    # Attach PDF
+    with open(pdf_filename, "rb") as attachment:
+        part = MIMEBase("application", "octet-stream")
+        part.set_payload(attachment.read())
+
+    encoders.encode_base64(part)
+    part.add_header(
+        "Content-Disposition",
+        f"attachment; filename= {os.path.basename(pdf_filename)}",
+    )
+    msg.attach(part)
+
+    body = "Thank you for shopping with us! Your PDF receipt is attached."
+    msg.attach(MIMEText(body, "plain"))
+
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+        server.login(SENDER_EMAIL, SENDER_PASSWORD)
+        server.send_message(msg)
 
 # --- Flask Routes (API Endpoints) ---
 
@@ -122,20 +206,53 @@ def remove_from_cart():
 
 @app.route('/api/process_payment.php', methods=['POST'])
 def process_payment():
-    """Simulates a payment and clears the cart."""
+    """
+    Web payment endpoint.
+    Flow:
+    1) Frontend shows owner's UPI QR (customer pays via GPay/PhonePe/etc.).
+    2) Customer enters the UPI ID they used and their email address.
+    3) Backend generates PDF bill for current cart and emails it to customer.
+    """
     global shopping_cart
-    data = request.get_json()
-    phone_number = data.get('phone_number')
-    payment_method = data.get('payment_method')
-    
+    data = request.get_json() or {}
+
+    upi_id = data.get("upi_id", "").strip()
+    customer_email = data.get("email", "").strip()
+
     if not shopping_cart:
         return jsonify({"error": "Cart is empty"}), 400
-    
-    # Here you would add real payment processing logic
-    # For now, we just clear the cart and return success.
-    shopping_cart = []
-    
-    return jsonify({"message": "Payment successful", "phone_number": phone_number, "payment_method": payment_method}), 200
+
+    if not upi_id:
+        return jsonify({"error": "UPI ID is required to verify the transaction."}), 400
+
+    if not customer_email:
+        return jsonify({"error": "Customer email is required to send the bill."}), 400
+
+    # Basic UPI ID sanity check (not real bank verification)
+    if "@" not in upi_id:
+        return jsonify({"error": "UPI ID appears invalid (missing '@')."}), 400
+
+    try:
+        # Create PDF for the current cart
+        pdf_filename = create_receipt_pdf_web()
+
+        # Email to customer
+        send_email_with_pdf(customer_email, pdf_filename)
+
+        # Remove temporary PDF file
+        if os.path.exists(pdf_filename):
+            os.remove(pdf_filename)
+
+        # Clear cart only after successful "verification" and emailing
+        shopping_cart = []
+
+        return jsonify({
+            "message": "Payment verified and receipt emailed successfully.",
+            "upi_id": upi_id,
+            "email": customer_email
+        }), 200
+    except Exception as e:
+        return jsonify({"error": f"Failed to generate or send receipt: {str(e)}"}), 500
 
 if __name__ == '__main__':
     print("Starting Flask web server...")
